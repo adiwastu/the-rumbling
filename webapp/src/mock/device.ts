@@ -217,11 +217,15 @@ export class MockDevice {
         }
         if (sub === 'freq') {
           const f = Number(tok[2]);
-          if (!Number.isFinite(f) || f < 0.001 || f > 10000) {
+          // Device contract (protocol §1.1 + firmware): 0.001 Hz..1 MHz.
+          // The table generator is spec'd 1 Hz..10 kHz; above that the
+          // value is only meaningful with `gen fast`, but the device
+          // accepts and snaps either way (snapping handled at synthesis).
+          if (!Number.isFinite(f) || f < 0.001 || f > 1e6) {
             this.sendText('ERR bad_value freq');
             return;
           }
-          this.gen.freq = Math.max(0.001, Math.min(10000, Math.round(f * 1000) / 1000));
+          this.gen.freq = Math.max(0.001, Math.min(1e6, Math.round(f * 1000) / 1000));
           this.sendText(`OK freq=${fmtNum(this.gen.freq)}`);
           return;
         }

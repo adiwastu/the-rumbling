@@ -2,10 +2,13 @@
  * Unit conversions between raw ADC counts, pin volts and real (front-end
  * mapped) volts, plus display formatting helpers.
  *
- * Front-end mapping (protocol §1.2, docs/calibration.md):
+ * Front-end mapping (protocol §1.2, docs/calibration.md, hardware docs):
  * - direct: signal wired to the pin (mock world) -> real = pin
  * - v1: 0-6.6 V resistive divider  -> real = pin * 2
- * - v2: +/-5 V op-amp front end    -> real = (pin - 1.649) / 0.32
+ * - v2: +/-5 V op-amp front end    -> real = (pin - 1.6493) / 0.3197
+ *   (nominal E24 values: 470k/1M weighted divider off a buffered 2.4245 V
+ *   bias — hardware/front-end-v2.md §4; the exact slope is 0.31973 and the
+ *   offset 1.64931 V, both removed by device calibration anyway)
  */
 
 import type { FrontendId } from './state';
@@ -30,13 +33,13 @@ export function pinVoltsToCounts(pinV: number, vrefmV: number = DEFAULT_VREF_MV)
 /** Pin volts -> real volts at the scope input. */
 export function pinToRealVolts(pinV: number, frontend: FrontendId): number {
   if (frontend === 'direct') return pinV;
-  return frontend === 'v1' ? pinV * 2 : (pinV - 1.649) / 0.32;
+  return frontend === 'v1' ? pinV * 2 : (pinV - 1.6493) / 0.3197;
 }
 
 /** Real volts at the scope input -> pin volts. */
 export function realToPinVolts(v: number, frontend: FrontendId): number {
   if (frontend === 'direct') return v;
-  return frontend === 'v1' ? v / 2 : v * 0.32 + 1.649;
+  return frontend === 'v1' ? v / 2 : v * 0.3197 + 1.6493;
 }
 
 /** counts -> real volts at the scope input. */

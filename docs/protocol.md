@@ -38,7 +38,7 @@ frames (text replies are just frames of type 2 — see below).
 | `stop` | — | Stop capture |
 | `single` | — | Arm for exactly one frame, then stop (works from any mode) |
 | `gen wave <sine\|square\|tri\|saw\|dc>` | | Generator shape |
-| `gen freq <Hz>` | 1…10000 (accepts 0.001…10000; 1 Hz is the supported floor) | Generator frequency, sub-Hz values allowed but rounded to the representable grid; reply includes actual |
+| `gen freq <Hz>` | 0.001…1000000 | Generator frequency. The table generator is spec'd **1…10000 Hz** (1 Hz floor with good amplitude resolution); values above 10 kHz are accepted for the `gen fast` stretch mode only. Sub-Hz values are accepted but snapped to the representable grid; the reply always includes the actual frequency |
 | `gen amp <mV>` | 0…3300 | Generator **peak** amplitude in millivolts |
 | `gen offset <mV>` | −1650…1650 | Generator DC offset in millivolts. Device clamps `amp + |offset|` to the 0…3300 mV envelope |
 | `gen duty <percent>` | 1…99 | Duty cycle for `square` (default 50); ignored by other shapes |
@@ -205,3 +205,10 @@ The device counts its own drops too and reports them in the status frame.
 5. `gen freq` is accepted down to 0.001 Hz so the UI slider never errors, but the
    hardware floor with good amplitude resolution is ~1 Hz (see
    `hardware/generator.md`); the device snaps and reports the actual value.
+6. **`gen freq` upper bound is 1 MHz, not 10 kHz.** The brief's command list
+   capped frequency at 10 kHz, but the stretch-mode fast square (`gen fast`,
+   filter bypassed) has no separate frequency command — reusing `gen freq` for
+   both keeps the grammar small. The device accepts 0.001 Hz…1 MHz for either
+   mode; above 10 kHz without fast mode the table output is not meaningful (the
+   PWM carrier collapses onto the signal), and both the docs and the app UI say
+   so. All three implementations (firmware, mock, spec) agree on the range.

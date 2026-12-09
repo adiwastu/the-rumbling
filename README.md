@@ -71,8 +71,19 @@ tools/      Helper scripts (CRC checker, host-side C protocol test harness)
 
 ## Status / build order
 
-This project is built in 10 acceptance-tested stages — see
-[docs/test-plan.md](docs/test-plan.md) and [docs/release-notes.md](docs/release-notes.md).
+Built in the 10 acceptance-tested stages of the plan; all software stages are
+complete and verified locally, hardware acceptance rows await the physical rig:
+
+- **Done & verified:** repo + protocol spec (S1), web app + mock device,
+  100 Vitest tests + clean production build (S2), complete firmware — USB
+  protocol, ADC+DMA capture, trigger, roll, generator, calibration, flash
+  storage — with a host-side C test harness and triple-validated CRC
+  (S3–S8), full hardware design docs + calibration guide + test plan (S9).
+- **Done, needs your hardware:** the hardware acceptance rows in
+  [docs/test-results.md](docs/test-results.md) (flash it, connect, follow
+  [docs/test-plan.md](docs/test-plan.md) §4).
+- Release notes with every correction made to the original brief:
+  [docs/release-notes.md](docs/release-notes.md).
 
 ## Documentation map
 

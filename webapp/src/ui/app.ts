@@ -266,7 +266,12 @@ export class App implements AppActions {
   }
 
   setGenFreq(f: number): void {
-    const freq = clamp(f, 0.001, 10000);
+    // 0.001 Hz..1 MHz accepted (protocol §1.1): the table generator is
+    // spec'd 1 Hz..10 kHz, but `gen fast` (stretch) takes the same command
+    // up to 1 MHz. The UI slider elsewhere caps at 10 kHz; typing a higher
+    // value only makes sense with fast mode on, and the device snaps and
+    // reports the actual frequency either way.
+    const freq = clamp(f, 0.001, 1e6);
     this.store.update((s) => ({ gen: { ...s.gen, freq } }));
     this.throttled('gen-freq', 150, () => void this.send(cmd.genFreq(freq)));
   }

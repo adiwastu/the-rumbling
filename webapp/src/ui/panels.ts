@@ -302,7 +302,7 @@ export function buildSidebar(store: Store<AppState>, actions: AppActions): { roo
       'sine',
       (v) => actions.setGenWave(v as GenWave),
     );
-    const freqNum = el('input', { type: 'number', class: 'ctl num', min: 0.001, max: 10000, step: 0.1, value: 1000 });
+    const freqNum = el('input', { type: 'number', class: 'ctl num', min: 0.001, max: 1000000, step: 0.1, value: 1000, title: '1 Hz – 10 kHz (table mode); up to 1 MHz with fast square + filter-bypass jumper' });
     freqNum.addEventListener('change', () => {
       const f = Number(freqNum.value);
       if (Number.isFinite(f)) actions.setGenFreq(f);
