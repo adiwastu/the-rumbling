@@ -1,0 +1,19 @@
+{
+  "name": "the-rumbling-webapp",
+  "private": true,
+  "version": "1.0.0",
+  "description": "The Rumbling - USB oscilloscope + signal generator web app (Pico USB CDC)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.2",
+    "vite": "^7.1.0",
+    "vitest": "^3.2.4"
+  }
+}
