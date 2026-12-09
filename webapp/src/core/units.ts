@@ -3,6 +3,7 @@
  * mapped) volts, plus display formatting helpers.
  *
  * Front-end mapping (protocol §1.2, docs/calibration.md):
+ * - direct: signal wired to the pin (mock world) -> real = pin
  * - v1: 0-6.6 V resistive divider  -> real = pin * 2
  * - v2: +/-5 V op-amp front end    -> real = (pin - 1.649) / 0.32
  */
@@ -28,11 +29,13 @@ export function pinVoltsToCounts(pinV: number, vrefmV: number = DEFAULT_VREF_MV)
 
 /** Pin volts -> real volts at the scope input. */
 export function pinToRealVolts(pinV: number, frontend: FrontendId): number {
+  if (frontend === 'direct') return pinV;
   return frontend === 'v1' ? pinV * 2 : (pinV - 1.649) / 0.32;
 }
 
 /** Real volts at the scope input -> pin volts. */
 export function realToPinVolts(v: number, frontend: FrontendId): number {
+  if (frontend === 'direct') return v;
   return frontend === 'v1' ? v / 2 : v * 0.32 + 1.649;
 }
 

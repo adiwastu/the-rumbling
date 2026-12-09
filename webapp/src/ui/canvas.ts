@@ -361,7 +361,7 @@ export class ScopeRenderer {
   }
 
   private drawTriggerMarker(ctx: CanvasRenderingContext2D, plot: Rect, s: AppState): void {
-    const levelV = countsToVolts(s.trig.levelCounts, s.frontend);
+    const levelV = countsToVolts(s.trig.levelCounts, s.frontend, s.railMv);
     const y = this.voltToY(levelV, plot, s);
     this.trigY = y;
     if (y < plot.y - 12 || y > plot.y + plot.h + 12) return;

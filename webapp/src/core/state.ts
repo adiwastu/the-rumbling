@@ -36,7 +36,14 @@ export class Store<T extends object> {
   }
 }
 
-export type FrontendId = 'v1' | 'v2';
+/**
+ * Hardware front end in front of the ADC pin.
+ * - 'direct': generator/signal wired straight to the pin (the mock models
+ *   this world exactly, so guided calibration is self-consistent there).
+ * - 'v1': 0–6.6 V compensated divider, pin = input/2 (hardware/front-end-v1.md).
+ * - 'v2': ±5 V op-amp stage, pin = 0.3197·input + 1.6493 (front-end-v2.md).
+ */
+export type FrontendId = 'direct' | 'v1' | 'v2';
 export type CursorMode = 'off' | 'time' | 'volt' | 'both';
 export type TransportKind = 'none' | 'serial' | 'mock';
 
@@ -75,6 +82,12 @@ export interface AppState {
   vposDivs: number;
   /** Hardware front-end version (volt mapping). */
   frontend: FrontendId;
+  /**
+   * Measured 3V3 rail in millivolts (docs/calibration.md §7). The device
+   * always reports 3300; this entry replaces it once the user has put a
+   * DMM on pin 36, removing the last absolute error term.
+   */
+  railMv: number;
   /** Actual values the device reported. */
   actualRate: number;
   actualLen: number;
@@ -102,7 +115,8 @@ export function createInitialStore(): Store<AppState> {
     timePerDiv: 1e-3,
     voltsPerDiv: 0.5,
     vposDivs: 0,
-    frontend: 'v1',
+    frontend: 'direct',
+    railMv: 3300,
     actualRate: 0,
     actualLen: 0,
     trig: { mode: 'auto', edge: 'rise', levelCounts: 2048, pos: 50 },
@@ -125,6 +139,7 @@ interface Prefs {
   voltsPerDiv?: number;
   vposDivs?: number;
   frontend?: FrontendId;
+  railMv?: number;
   gen?: AppState['gen'];
   cursorsMode?: CursorMode;
   persistence?: boolean;
@@ -138,6 +153,7 @@ export function savePrefs(s: AppState): void {
       voltsPerDiv: s.voltsPerDiv,
       vposDivs: s.vposDivs,
       frontend: s.frontend,
+      railMv: s.railMv,
       gen: s.gen,
       cursorsMode: s.cursors.mode,
       persistence: s.persistence,

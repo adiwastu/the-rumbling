@@ -18,7 +18,7 @@ import {
   VOLTS_PER_DIV_OPTIONS,
 } from '../core/state';
 import type { AppState, CursorMode, FrontendId, TransportKind } from '../core/state';
-import { countsToVolts, voltsToCounts, clamp } from '../core/units';
+import { countsToVolts, voltsToCounts, realToPinVolts, pinVoltsToCounts, clamp } from '../core/units';
 import type { DeviceFrame, Transport } from '../transport/transport';
 import { WebSerialTransport } from '../transport/webSerial';
 import { MockTransport } from '../transport/mock';
@@ -50,9 +50,15 @@ export class App implements AppActions {
   private statsTimer: ReturnType<typeof setInterval> | null = null;
   private unsubs: Array<() => void> = [];
 
-  // Guided calibration state (mean ADC counts recorded at the two points).
+  // Guided calibration state: mean ADC counts recorded at the two points,
+  // plus the counts we EXPECTED at each point (from the active front-end
+  // profile + rail entry, docs/calibration.md §3). Storing the expected
+  // values at record time keeps the fit valid even if the profile changes
+  // between record and apply.
   private calLow = -1;
   private calHigh = -1;
+  private calLowExp = 0;
+  private calHighExp = 0;
 
   constructor(root: HTMLElement) {
     // Restore persisted preferences.
@@ -61,7 +67,8 @@ export class App implements AppActions {
     if (TIME_PER_DIV_OPTIONS.includes(prefs.timePerDiv as number)) patch.timePerDiv = prefs.timePerDiv;
     if (VOLTS_PER_DIV_OPTIONS.includes(prefs.voltsPerDiv as number)) patch.voltsPerDiv = prefs.voltsPerDiv;
     if (typeof prefs.vposDivs === 'number') patch.vposDivs = clamp(prefs.vposDivs, -4, 4);
-    if (prefs.frontend === 'v1' || prefs.frontend === 'v2') patch.frontend = prefs.frontend;
+    if (prefs.frontend === 'direct' || prefs.frontend === 'v1' || prefs.frontend === 'v2') patch.frontend = prefs.frontend;
+    if (typeof prefs.railMv === 'number' && prefs.railMv >= 1000 && prefs.railMv <= 5000) patch.railMv = prefs.railMv;
     if (prefs.gen && typeof prefs.gen === 'object') {
       patch.gen = { ...this.store.get().gen, ...prefs.gen };
     }
@@ -214,6 +221,13 @@ export class App implements AppActions {
     this.store.set({ frontend: f });
   }
 
+  /** User-measured 3V3 rail in mV (docs/calibration.md §7); clamped to a
+   * sane range so a typo cannot wreck every displayed volt. */
+  setRailMv(mv: number): void {
+    if (!Number.isFinite(mv)) return;
+    this.store.set({ railMv: clamp(mv, 1000, 5000) });
+  }
+
   setTrigMode(m: TrigMode): void {
     this.store.update((s) => ({ trig: { ...s.trig, mode: m } }));
     void this.send(cmd.trigMode(m));
@@ -302,34 +316,47 @@ export class App implements AppActions {
     // Neutral calibration so the frames carry raw-ish counts.
     await this.send(cmd.calReset());
     this.store.set({ cal: { gain: 1, offset: 0 } });
-    // Generator: DC at the requested pin voltage.
+    // Generator: DC at the requested voltage AT THE SCOPE INPUT. The pin
+    // voltage it produces goes through the active front-end profile
+    // (docs/calibration.md §3): pin = s·gen + b — direct: s=1,b=0 (and the
+    // mock models exactly this world); v1: s=0.5; v2: s=0.3197,b=1.6493.
     await this.send(cmd.genWave('dc'));
     await this.send(cmd.genAmp(0));
     await this.send(cmd.genOffset(offsetMv));
     await this.send(cmd.genOn());
-    this.store.update((s) => ({ gen: { ...s.gen, wave: 'dc', amp: 0, offset: offsetMv, on: true } }));
+    const s = this.store.get();
+    const pinV = realToPinVolts(offsetMv / 1000, s.frontend);
+    const expected = pinVoltsToCounts(pinV, s.railMv);
+    this.store.update((st) => ({ gen: { ...st.gen, wave: 'dc', amp: 0, offset: offsetMv, on: true } }));
     await new Promise((r) => setTimeout(r, 400));
     const mean = this.meanCounts();
     if (!Number.isFinite(mean)) {
       this.store.set({ notice: 'calibration: no frame captured yet - start the capture first' });
       return;
     }
-    if (which === 'low') this.calLow = mean;
-    else this.calHigh = mean;
-    this.store.set({ notice: `calibration: ${which} point recorded at ${mean.toFixed(1)} counts (expect ${((offsetMv / 3300) * 4095).toFixed(1)})` });
+    if (which === 'low') {
+      this.calLow = mean;
+      this.calLowExp = expected;
+    } else {
+      this.calHigh = mean;
+      this.calHighExp = expected;
+    }
+    this.store.set({ notice: `calibration: ${which} point recorded at ${mean.toFixed(1)} counts (expect ${expected.toFixed(1)})` });
   }
 
-  /** Guided step 3: two-point fit -> cal gain / cal offset / cal save. */
+  /** Guided step 3: two-point fit -> cal gain / cal offset / cal save.
+   * Fit (docs/calibration.md §3): g = (expHi−expLo)/(cHi−cLo),
+   * o = expLo − g·cLo, where exp are expected counts at the pin — the
+   * front-end scale is already inside them, so the same algebra covers
+   * direct/v1/v2 without touching the device-side contract. */
   async calApplyFit(): Promise<void> {
     if (!this.isConnected()) return;
     if (this.calLow < 0 || this.calHigh < 0 || this.calHigh <= this.calLow) {
       this.store.set({ notice: 'calibration: record both points first (0.5 V then 2.5 V)' });
       return;
     }
-    const expLow = (0.5 / 3.3) * 4095;
-    const expHigh = (2.5 / 3.3) * 4095;
-    const gain = (expHigh - expLow) / (this.calHigh - this.calLow);
-    const offset = expLow - gain * this.calLow;
+    const gain = (this.calHighExp - this.calLowExp) / (this.calHigh - this.calLow);
+    const offset = this.calLowExp - gain * this.calLow;
     await this.send(cmd.calGain(gain));
     await this.send(cmd.calOffset(offset));
     await this.send(cmd.calSave());
@@ -484,8 +511,11 @@ export class App implements AppActions {
     const s = this.store.get();
     if (f.kind === 'data') {
       const volts = new Float64Array(f.count);
+      // Rail override (docs/calibration.md §7): the device reports its
+      // nominal 3300 mV in every frame; the user-measured rail replaces it
+      // for display once entered (defaults to the device value).
       for (let i = 0; i < f.count; i++) {
-        volts[i] = countsToVolts(f.samples[i], s.frontend, f.vrefmV);
+        volts[i] = countsToVolts(f.samples[i], s.frontend, s.railMv);
       }
       const roll = (f.flags & 0x01) !== 0;
       const view: FrameView = {

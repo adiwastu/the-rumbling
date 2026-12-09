@@ -22,6 +22,7 @@ export interface AppActions {
   setVoltsDiv(v: number): void;
   setVpos(divs: number): void;
   setFrontend(f: FrontendId): void;
+  setRailMv(mv: number): void;
   setTrigMode(m: TrigMode): void;
   setTrigEdge(e: TrigEdge): void;
   setTrigLevelCounts(c: number): void;
@@ -210,10 +211,11 @@ export function buildSidebar(store: Store<AppState>, actions: AppActions): { roo
     vpos.addEventListener('input', () => actions.setVpos(Number(vpos.value)));
     const feSel = select(
       [
+        { value: 'direct', label: 'direct (no front end / mock)' },
         { value: 'v1', label: 'v1: 0–6.6 V divider (×2)' },
         { value: 'v2', label: 'v2: ±5 V op-amp (÷0.32)' },
       ],
-      'v1',
+      'direct',
       (v) => actions.setFrontend(v as FrontendId),
     );
     const p = panel(
@@ -279,7 +281,7 @@ export function buildSidebar(store: Store<AppState>, actions: AppActions): { roo
       modeSel.value = s.trig.mode;
       edgeSel.value = s.trig.edge;
       if (document.activeElement !== levelSlider) levelSlider.value = String(s.trig.levelCounts);
-      levelLabel.textContent = `${s.trig.levelCounts} counts = ${fmtVolts(countsToVolts(s.trig.levelCounts, s.frontend))}`;
+      levelLabel.textContent = `${s.trig.levelCounts} counts = ${fmtVolts(countsToVolts(s.trig.levelCounts, s.frontend, s.railMv))}`;
       if (document.activeElement !== posSlider) posSlider.value = String(s.trig.pos);
       posLabel.textContent = `${s.trig.pos}%`;
     });
@@ -361,6 +363,8 @@ export function buildSidebar(store: Store<AppState>, actions: AppActions): { roo
     const saveBtn = button('Save to flash', () => actions.calSave(), 'btn btn-small');
     const resetBtn = button('Reset', () => actions.calReset(), 'btn btn-small');
     const getBtn = button('Read (cal get)', () => actions.calGet(), 'btn btn-small');
+    const railIn = el('input', { type: 'number', class: 'ctl num', min: 1000, max: 5000, step: 1, value: 3300, title: 'Measured 3V3 rail (pin 36), mV — see docs/calibration.md §7' });
+    railIn.addEventListener('change', () => actions.setRailMv(Number(railIn.value)));
     root.append(
       panel(
         'Calibration',
@@ -373,6 +377,7 @@ export function buildSidebar(store: Store<AppState>, actions: AppActions): { roo
         ),
         el('div', { class: 'btn-row' }, gainIn, offsetIn, applyBtn),
         el('div', { class: 'btn-row' }, saveBtn, resetBtn, getBtn),
+        row('Rail (pin 36, mV)', railIn),
       ),
     );
     syncs.push(() => {
@@ -380,6 +385,7 @@ export function buildSidebar(store: Store<AppState>, actions: AppActions): { roo
       statusLine.textContent = `gain ${s.cal.gain}, offset ${s.cal.offset} counts${s.conn.connected ? '' : ' (not connected)'}`;
       if (gainIn !== document.activeElement) gainIn.value = String(s.cal.gain);
       if (offsetIn !== document.activeElement) offsetIn.value = String(s.cal.offset);
+      if (railIn !== document.activeElement) railIn.value = String(s.railMv);
       const ok = s.conn.connected;
       bLow.disabled = !ok;
       bHigh.disabled = !ok;
