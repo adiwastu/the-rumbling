@@ -147,6 +147,18 @@ calibration fixture:
 
 ## Part C — v2 perfboard build (soldered)
 
+**Start from the interactive layout**: open
+[`hardware/perfboard-layout.html`](perfboard-layout.html) in a browser — a
+to-scale 2D top view with the underside point-to-point wiring drawn and
+color-coded per net, an indicative isometric view, the solder order, and the
+perfboard BOM. The placement data lives in
+[`hardware/layout-data.js`](layout-data.js); after changing ANY placement run
+`node tools/layout-check.mjs` — it electrically re-validates the layout against
+the hand-verified netlists (every net connected, no two nets sharing a hole,
+no wire landing on a foreign net). The 2D view is the build document; the
+isometric view is a sanity aid only. The steps below describe the same build
+in words and remain the reference for *why* each net exists.
+
 Perfboard, 2.54 mm grid. Plan the layout as four columns: input | divider+clamp |
 MCP6002 | ADC row. **Socket the MCP6002.** One row/strip per net, same net
 names as `front-end-v2.md` §3.

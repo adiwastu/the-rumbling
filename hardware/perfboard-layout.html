@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Rumbling — v2 perfboard layout</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0b0e14; color: #d7dee8; font: 14px/1.5 system-ui, "Segoe UI", sans-serif; }
+  header { padding: 14px 20px 8px; border-bottom: 1px solid #1d2430; }
+  h1 { margin: 0; font-size: 18px; color: #fbbf24; }
+  header p { margin: 4px 0 0; color: #8a97a8; font-size: 12.5px; }
+  .bar { display: flex; gap: 10px; align-items: center; padding: 10px 20px; border-bottom: 1px solid #1d2430; flex-wrap: wrap; }
+  .bar button, .bar label { background: #151b26; border: 1px solid #2a3546; color: #d7dee8;
+    padding: 6px 12px; border-radius: 6px; font: inherit; cursor: pointer; }
+  .bar button.active { border-color: #fbbf24; color: #fbbf24; }
+  .bar label { display: flex; gap: 6px; align-items: center; cursor: pointer; user-select: none; }
+  .bar input[type=checkbox] { accent-color: #fbbf24; }
+  .bar .spacer { flex: 1; }
+  .wrap { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 0; }
+  .canvas-holder { padding: 18px; overflow: auto; }
+  svg { display: block; background: #0e131c; border: 1px solid #1d2430; border-radius: 8px; max-width: 100%; height: auto; }
+  aside { border-left: 1px solid #1d2430; padding: 16px 18px; font-size: 12.5px; }
+  aside h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: #8a97a8; margin: 18px 0 6px; }
+  aside h2:first-child { margin-top: 0; }
+  aside table { border-collapse: collapse; width: 100%; }
+  aside td, aside th { text-align: left; padding: 2px 6px 2px 0; font-weight: normal; vertical-align: top; }
+  aside th { color: #8a97a8; white-space: nowrap; }
+  aside code { background: #151b26; padding: 0 4px; border-radius: 4px; }
+  .legend { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; }
+  .legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; margin-top: 2px; }
+  .warn { color: #fbbf24; }
+  .hint { color: #64748b; }
+  ol.steps { margin: 4px 0; padding-left: 18px; }
+  ol.steps li { margin: 3px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>The Rumbling — v2 perfboard layout (±5 V front end + generator)</h1>
+  <p>28 × 21 holes, 2.54&nbsp;mm pitch (use a ≥ 72 × 54&nbsp;mm perfboard). Data-driven from
+     <code>hardware/layout-data.js</code> — electrically validated by <code>node tools/layout-check.mjs</code> (run it after ANY change).</p>
+</header>
+<div class="bar">
+  <button id="btn2d" class="active">2D top view</button>
+  <button id="btnIso">Isometric view</button>
+  <label><input type="checkbox" id="cbWires" checked> underside wiring</label>
+  <label><input type="checkbox" id="cbNets" checked> net colors</label>
+  <label><input type="checkbox" id="cbLabels" checked> labels</label>
+  <span class="spacer"></span>
+  <button id="btnPng">Export PNG</button>
+</div>
+<div class="wrap">
+  <div class="canvas-holder"><div id="holder"></div></div>
+  <aside>
+    <h2>Solder order</h2>
+    <ol class="steps">
+      <li>Two <b>2×20 female header</b> strips at rows 6 and 15 (cols 2–21). Pico plugs in later.</li>
+      <li>Solder the three <b>buses</b> first: bare-wire runs along rows 0 (GND), 20 (GND), 19 (+3V3).</li>
+      <li>Parts, smallest first: diodes → resistors → caps → DIP socket (U1) → jumpers → terminal blocks.</li>
+      <li><b>Underside wires</b> (toggle above), shortest first. Insulated wire; only solder the two ends.</li>
+      <li>Power check BEFORE inserting the Pico: 3V3↔GND not shorted; ~2.4&nbsp;V at U1 pin5; 0&nbsp;V at ADC pin.</li>
+      <li>Insert Pico, flash <code>the-rumbling.uf2</code>, calibrate (docs/calibration.md), set the app front-end to <b>v2</b>.</li>
+    </ol>
+    <h2>BOM (perfboard-specific)</h2>
+    <table id="bom"></table>
+    <h2>Net colors</h2>
+    <div class="legend" id="legend"></div>
+    <h2>Jumper positions as drawn</h2>
+    <div id="shunts"></div>
+    <h2>Reading the diagram</h2>
+    <p>Every hole carries <b>one net only</b> (validator-enforced). <span class="warn">Wires are insulated jumpers on the underside</span> — they may pass under other holes and the Pico socket without contact; only the two soldered ends count. Diode <b>band = cathode</b> (the diagrams mark cathode pins with a band).</p>
+    <p class="hint">The scope ground is USB ground. Never probe mains-connected circuits.</p>
+  </aside>
+</div>
+<script src="layout-data.js"></script>
+<script>
+'use strict';
+// layout-data.js runs as a classic script: its top-level const/function
+// declarations (BOARD, NETS, PARTS, WIRES, SHUNTS, picoHole, EXPECTED_NETS,
+// PICO_BODY) are directly visible to this script. Under Node the same file
+// exports the same names via module.exports (see its tail).
+const D = { BOARD, NETS, PICO_BODY, PARTS, WIRES, SHUNTS, picoHole, EXPECTED_NETS };
+
+const PITCH = D.BOARD.pitch;
+const MARGIN = 6;                       // mm around the hole field
+const W = D.BOARD.cols * PITCH + MARGIN * 2;
+const H = D.BOARD.rows * PITCH + MARGIN * 2;
+const hc = (c) => MARGIN + (c + 0.5) * PITCH;   // hole centre x in mm
+const hr = (r) => MARGIN + (r + 0.5) * PITCH;   // hole centre y in mm
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs, parent) => {
+  const n = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+  if (parent) parent.appendChild(n);
+  return n;
+};
+const txt = (x, y, s, opts, parent) => {
+  const t = el('text', { x, y, 'font-size': opts?.size ?? 2.6, fill: opts?.fill ?? '#aab6c4',
+    'text-anchor': opts?.anchor ?? 'middle', 'font-family': 'system-ui, sans-serif',
+    transform: opts?.rot ? `rotate(${opts.rot} ${x} ${y})` : undefined }, parent);
+  t.textContent = s;
+  return t;
+};
+
+// Hole -> net map (for coloring), derived from EXPECTED_NETS exactly like
+// tools/layout-check.mjs does — the validator stays the authority.
+const holeNet = new Map();
+const claims = (k, net) => { if (!holeNet.has(k)) holeNet.set(k, net); };
+const partById = new Map(D.PARTS.map((p) => [p.id, p]));
+for (const [net, pins] of Object.entries(EXPECTED_NETS)) {
+  for (const ref of pins) {
+    const [pid, pn] = ref.split('.');
+    const hole = pid === 'PICO' ? D.picoHole(Number(pn)) : partById.get(pid)?.holes[pn];
+    if (hole) claims(`${hole[0]},${hole[1]}`, net);
+  }
+}
+for (const w of D.WIRES.filter((w) => w.bus)) {
+  const [[c0, r0], [c1, r1]] = w.pts;
+  if (c0 === c1) for (let r = Math.min(r0, r1); r <= Math.max(r0, r1); r++) claims(`${c0},${r}`, w.net);
+  else for (let c = Math.min(c0, c1); c <= Math.max(c0, c1); c++) claims(`${c},${r0}`, w.net);
+}
+
+// Pico pin labels worth printing on the board (dy staggers adjacent pins).
+const PICO_PIN_LABELS = [
+  { pin: 20, text: 'GP15', dy: -1.8 },
+  { pin: 28, text: 'GND', dy: 3.4 },
+  { pin: 31, text: 'ADC', dy: 5.6 },
+  { pin: 33, text: 'AGND', dy: 3.4 },
+  { pin: 36, text: '3V3', dy: 5.6 },
+];
+
+// ------------------------------------------------------------------ 2D view
+function draw2D() {
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, width: Math.min(1400, W * 10), id: 'scope-svg' });
+  const g = el('g', {}, svg);
+  const showWires = document.getElementById('cbWires').checked;
+  const showNets = document.getElementById('cbNets').checked;
+  const showLabels = document.getElementById('cbLabels').checked;
+
+  // board
+  el('rect', { x: 0, y: 0, width: W, height: H, rx: 3, fill: '#101826', stroke: '#223046' }, g);
+
+  // bus rows tint
+  for (const [r, color, label] of [[0, NETS.gnd.color, 'GND'], [19, NETS.v33.color, '+3V3'], [20, NETS.gnd.color, 'GND']]) {
+    el('rect', { x: MARGIN, y: hr(r) - PITCH / 2, width: D.BOARD.cols * PITCH, height: PITCH,
+      fill: color, opacity: 0.08 }, g);
+    txt(MARGIN - 2, hr(r) + 1, label, { anchor: 'end', size: 2.8, fill: color }, g);
+  }
+
+  // wires (underside)
+  if (showWires) {
+    for (const w of D.WIRES) {
+      const color = D.NETS[w.net].color;
+      const [a, b] = w.pts;
+      if (w.bus) continue; // buses drawn as tinted rows already
+      const line = el('line', { x1: hc(a[0]), y1: hr(a[1]), x2: hc(b[0]), y2: hr(b[1]), stroke: color,
+        'stroke-width': 0.7, 'stroke-dasharray': '1.4 0.8', opacity: 1 }, g);
+      const tip = el('title', {}, line); tip.textContent = `${w.net}: ${w.label}`;
+      el('circle', { cx: hc(a[0]), cy: hr(a[1]), r: 0.8, fill: color }, g);
+      el('circle', { cx: hc(b[0]), cy: hr(b[1]), r: 0.8, fill: color }, g);
+    }
+  }
+
+  // holes (on top of wires: wires pass under the board)
+  for (let r = 0; r < D.BOARD.rows; r++) {
+    for (let c = 0; c < D.BOARD.cols; c++) {
+      const net = holeNet.get(`${c},${r}`);
+      const color = showNets && net ? D.NETS[net].color : '#33415a';
+      const isBus = r === 0 || r === 19 || r === 20;
+      el('circle', { cx: hc(c), cy: hr(r), r: isBus ? 0.85 : 0.75,
+        fill: net && showNets ? color : '#182234', stroke: color, 'stroke-width': 0.22 }, g);
+    }
+  }
+
+  // Pico body
+  const b = D.PICO_BODY;
+  el('rect', { x: MARGIN + b.x0 * PITCH, y: MARGIN + b.y0 * PITCH,
+    width: (b.x1 - b.x0) * PITCH, height: (b.y1 - b.y0) * PITCH, rx: 1.5,
+    fill: '#173429', stroke: '#2f5c48', 'stroke-width': 0.5 }, g);
+  txt(MARGIN + ((b.x0 + b.x1) / 2) * PITCH, MARGIN + ((b.y0 + b.y1) / 2) * PITCH,
+    'RASPBERRY PI PICO  (USB at left)', { size: 3.2, fill: '#5fd3a0' }, g);
+  txt(MARGIN + ((b.x0 + b.x1) / 2) * PITCH, MARGIN + ((b.y0 + b.y1) / 2) * PITCH + 4,
+    'pins 1–20 top row · 21–40 bottom row', { size: 2.4, fill: '#3d7a61' }, g);
+  if (showLabels) {
+    for (const p of PICO_PIN_LABELS) {
+      const [c, r] = D.picoHole(p.pin);
+      txt(hc(c), hr(r) + p.dy, p.text, { size: 2.4, fill: '#c9f5df' }, g);
+    }
+  }
+
+  // parts
+  for (const part of D.PARTS) {
+    const body = part.body;
+    const x = MARGIN + body.x0 * PITCH, y = MARGIN + body.y0 * PITCH;
+    const w = (body.x1 - body.x0) * PITCH, h = (body.y1 - body.y0) * PITCH;
+    const isConn = part.type === 'terminal2' || part.type.startsWith('header');
+    el('rect', { x, y, width: w, height: h, rx: 0.8,
+      fill: isConn ? '#232f14' : '#1d2440', stroke: isConn ? '#7d9440' : '#3e5a94', 'stroke-width': 0.4 }, g);
+    if (showLabels) {
+      const rot = w < h ? -90 : 0;
+      const cx = x + w / 2, cy = y + h / 2;
+      const t = txt(cx + (rot ? 1 : 0), cy + 1, part.id, { size: 3.4, fill: '#e8eef6', rot, anchor: 'middle' }, g);
+      const tip = el('title', {}, t); tip.textContent = part.label;
+    }
+    // part id list on hover for every hole it owns
+    for (const hole of Object.values(part.holes)) {
+      const c = el('circle', { cx: hc(hole[0]), cy: hr(hole[1]), r: 1.1, fill: 'none',
+        stroke: '#e8eef6', 'stroke-width': 0.25 }, g);
+      const tip = el('title', {}, c); tip.textContent = `${part.id}: ${part.label}`;
+    }
+  }
+
+  // shunt positions (hover for the callout; the sidebar lists them too)
+  for (const s of D.SHUNTS) {
+    const a = s.a, b2 = s.b;
+    const rect = el('rect', { x: hc(a[0]) - 1.2, y: Math.min(hr(a[1]), hr(b2[1])) - 0.9,
+      width: 2.4, height: Math.abs(hr(b2[1]) - hr(a[1])) + 1.8, rx: 0.6,
+      fill: s.color, opacity: 0.55, stroke: s.color, 'stroke-width': 0.3 }, g);
+    const tip = el('title', {}, rect); tip.textContent = `${s.id} shunt: ${s.note}`;
+  }
+
+  // legend strip inside board bottom-left
+  txt(MARGIN + 1, H - 1.2, 'the-rumbling v2 · holes carry one net each · wires are underside insulated jumpers',
+    { anchor: 'start', size: 2.2, fill: '#3d4d63' }, g);
+
+  return svg;
+}
+
+// -------------------------------------------------------------- isometric
+function drawIso() {
+  const S = 9.2;                       // px per hole pitch (projected)
+  const cos30 = Math.cos(Math.PI / 6), sin30 = 0.5;
+  const px = (c, r, z) => [ (c - r) * cos30 * S, (c + r) * sin30 * S - z * S * 0.9 ];
+  const X0 = (D.BOARD.rows - 1) * cos30 * S + 40, Y0 = 34; // centre the rhombus
+  const P = (c, r, z) => { const [x, y] = px(c, r, z); return `${X0 + x},${Y0 + y}`; };
+  const zH = { pico: 8, dip8: 4.5, axial: 2.2, diode: 2.2, radial: 5.5, terminal2: 10, header2: 8, header3: 8 };
+  const heights = {};
+  for (const part of D.PARTS) heights[part.id] = zH[part.type] ?? 3;
+
+  // viewport: iso width = (cols+rows)*cos30*S etc.
+  const vw = (D.BOARD.cols + D.BOARD.rows) * cos30 * S + 200;
+  const vh = (D.BOARD.cols + D.BOARD.rows) * sin30 * S + 150;
+  const svg = el('svg', { viewBox: `0 0 ${vw} ${vh}`, width: Math.min(1400, vw), id: 'scope-svg' });
+  const g = el('g', {}, svg);
+
+  // board slab (thickness ~1.6mm)
+  const TH = 1.4;
+  const corners = [P(0, 0, 0), P(D.BOARD.cols - 1, 0, 0), P(D.BOARD.cols - 1, D.BOARD.rows - 1, 0), P(0, D.BOARD.rows - 1, 0)];
+  const poly = (pts, fill, stroke, op, parent) => el('polygon', { points: pts.map((p) => p).join(' '), fill, stroke, 'stroke-width': 0.6, opacity: op ?? 1 }, parent ?? g);
+  // side faces of the slab
+  poly([P(0, 0, 0), P(D.BOARD.cols - 1, 0, 0), P(D.BOARD.cols - 1, 0, -TH), P(0, 0, -TH)], '#0a2f42', '#134a63');
+  poly([P(0, 0, 0), P(0, D.BOARD.rows - 1, 0), P(0, D.BOARD.rows - 1, -TH), P(0, 0, -TH)], '#0a2f42', '#134a63');
+  poly(corners.map((p) => p), '#123047', '#2c6a8f'); // top face
+
+  // holes on top face
+  for (let r = 0; r < D.BOARD.rows; r++) {
+    for (let c = 0; c < D.BOARD.cols; c++) {
+      const [x, y] = px(c, r, 0);
+      el('circle', { cx: X0 + x, cy: Y0 + y, r: 0.9, fill: '#0b1c28', stroke: '#27506e', 'stroke-width': 0.3 }, g);
+    }
+  }
+
+  // bus strips
+  for (const [r, color] of [[0, NETS.gnd.color], [19, NETS.v33.color], [20, NETS.gnd.color]]) {
+    poly([P(0.2, r - 0.35, 0.05), P(D.BOARD.cols - 1.2, r - 0.35, 0.05),
+          P(D.BOARD.cols - 1.2, r + 0.35, 0.05), P(0.2, r + 0.35, 0.05)], color, color, 0.25);
+  }
+
+  // part bodies as extruded boxes — painter's order: far (small col+row) first
+  const orderedParts = [...D.PARTS].sort((p, q) =>
+    (p.body.x0 + p.body.y0) - (q.body.x0 + q.body.y0));
+  for (const part of orderedParts) {
+    const hgt = heights[part.id];
+    const b = part.body;
+    const isConn = part.type === 'terminal2' || part.type.startsWith('header');
+    const top = isConn ? '#31441c' : '#1c2445';
+    const l = isConn ? '#5a6d33' : '#2f3f77', d = isConn ? '#42552a' : '#232f5c';
+    const cTL = [b.x0 - 0.5, b.y0 - 0.5], cTR = [b.x1 - 0.5, b.y0 - 0.5],
+          cBR = [b.x1 - 0.5, b.y1 - 0.5], cBL = [b.x0 - 0.5, b.y1 - 0.5];
+    // left face (towards -x? visible faces depend on orientation: draw "south" and "east" faces)
+    poly([P(cBL[0], cBL[1], hgt), P(cBR[0], cBR[1], hgt), P(cBR[0], cBR[1], 0), P(cBL[0], cBL[1], 0)], d, d);
+    poly([P(cBR[0], cBR[1], hgt), P(cTR[0], cTR[1], hgt), P(cTR[0], cTR[1], 0), P(cBR[0], cBR[1], 0)], l, l);
+    poly([P(cTL[0], cTL[1], hgt), P(cTR[0], cTR[1], hgt), P(cBR[0], cBR[1], hgt), P(cBL[0], cBL[1], hgt)], top, '#3c4f8a');
+    const [lx, ly] = px((b.x0 + b.x1) / 2 - 0.5, (b.y0 + b.y1) / 2 - 0.5, hgt);
+    const t = el('text', { x: X0 + lx, y: Y0 + ly - 1.5, 'font-size': 9, fill: '#dfe7f2',
+      'text-anchor': 'middle', 'font-family': 'system-ui' }, g);
+    t.textContent = part.id;
+    const tip = el('title', {}, t); tip.textContent = part.label;
+  }
+
+  // Pico body (on top of its socket)
+  {
+    const b = D.PICO_BODY, hgt = zH.pico;
+    const cTL = [b.x0, b.y0], cTR = [b.x1, b.y0], cBR = [b.x1, b.y1], cBL = [b.x0, b.y1];
+    poly([P(cBL[0], cBL[1], hgt), P(cBR[0], cBR[1], hgt), P(cBR[0], cBR[1], 1.2), P(cBL[0], cBL[1], 1.2)], '#0d3b2e', '#0d3b2e');
+    poly([P(cBR[0], cBR[1], hgt), P(cTR[0], cTR[1], hgt), P(cTR[0], cTR[1], 1.2), P(cBR[0], cBR[1], 1.2)], '#0f4736', '#0f4736');
+    poly([P(cTL[0], cTL[1], hgt), P(cTR[0], cTR[1], hgt), P(cBR[0], cBR[1], hgt), P(cBL[0], cBL[1], hgt)], '#17573f', '#2c8f68');
+    const [lx, ly] = px((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, hgt);
+    const t = el('text', { x: X0 + lx, y: Y0 + ly + 3, 'font-size': 11, fill: '#7ee2b4',
+      'text-anchor': 'middle', 'font-family': 'system-ui' }, g);
+    t.textContent = 'Raspberry Pi Pico';
+  }
+
+  // note
+  const note = el('text', { x: 14, y: vh - 14, 'font-size': 11, fill: '#64748b', 'font-family': 'system-ui' }, g);
+  note.textContent = 'Isometric view is indicative: heights approximate, underside wiring not drawn (see 2D view). Diode band = cathode.';
+
+  return svg;
+}
+
+// ------------------------------------------------------------------ wiring
+const holder = document.getElementById('holder');
+let current = null;
+function render() {
+  holder.innerHTML = '';
+  current = document.getElementById('btnIso').classList.contains('active') ? drawIso() : draw2D();
+  holder.appendChild(current);
+}
+
+const btn2d = document.getElementById('btn2d'), btnIso = document.getElementById('btnIso');
+btn2d.addEventListener('click', () => { btn2d.classList.add('active'); btnIso.classList.remove('active'); render(); });
+btnIso.addEventListener('click', () => { btnIso.classList.add('active'); btn2d.classList.remove('active'); render(); });
+for (const id of ['cbWires', 'cbNets', 'cbLabels']) {
+  document.getElementById(id).addEventListener('change', () => {
+    if (document.getElementById('btnIso').classList.contains('active')) {
+      btn2d.classList.add('active'); btnIso.classList.remove('active');
+    }
+    render();
+  });
+}
+document.getElementById('btnPng').addEventListener('click', () => {
+  const xml = new XMLSerializer().serializeToString(current);
+  const img = new Image();
+  img.onload = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width * 2; canvas.height = img.height * 2;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(2, 2);
+    ctx.drawImage(img, 0, 0);
+    canvas.toBlob((b) => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(b);
+      a.download = 'the-rumbling-perfboard.png';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+  };
+  img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(xml)));
+});
+
+// legend
+const legend = document.getElementById('legend');
+for (const [id, n] of Object.entries(D.NETS)) {
+  const i = document.createElement('i'); i.style.background = n.color;
+  const s = document.createElement('span'); s.textContent = `${n.label}`;
+  legend.append(i, s);
+}
+
+// BOM table (perfboard deltas + main parts)
+const bom = document.getElementById('bom');
+const rows = [
+  ['U1', 'MCP6002-I/P DIP-8 + 8-pin socket'],
+  ['R1a/R1b', '1 MΩ metal film 1%'],
+  ['R2a', '470 kΩ 1%'],
+  ['R3, R7, R8', '1 kΩ'],
+  ['R5', '13 kΩ 1%'],
+  ['R6', '36 kΩ 1%'],
+  ['C2, C3', '100 nF (C2 any, C3 any)'],
+  ['C4, C5', '8.2 nF C0G'],
+  ['D_low, D_high', '2 × 1N5819 (perfboard) — BAT54S for PCB'],
+  ['J1, J4', '2-pos 5.08 mm terminal blocks'],
+  ['J2', '2-pin header + shunt'],
+  ['J3', '3-pin header + shunt'],
+  ['—', 'Pico on 2× 2×20 female headers'],
+  ['—', '72×54 mm (or larger) perfboard'],
+];
+for (const [ref, val] of rows) {
+  const tr = document.createElement('tr');
+  const a = document.createElement('td'); a.textContent = ref;
+  const b = document.createElement('td'); b.textContent = val;
+  tr.append(a, b); bom.append(tr);
+}
+
+// shunt callouts
+const sh = document.getElementById('shunts');
+for (const s of D.SHUNTS) {
+  const p = document.createElement('div');
+  p.innerHTML = `<b style="color:${s.color}">${s.id}</b>: ${s.note}`;
+  sh.append(p);
+}
+
+render();
+</script>
+</body>
+</html>

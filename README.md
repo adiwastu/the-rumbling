@@ -96,3 +96,4 @@ complete and verified locally, hardware acceptance rows await the physical rig:
 - [hardware/generator.md](hardware/generator.md) — PWM+DMA waveform generator and RC filter math
 - [hardware/bom.md](hardware/bom.md) — bill of materials with part numbers
 - [hardware/wiring-guide.md](hardware/wiring-guide.md) — photo-ready breadboard/perfboard guide
+- [hardware/perfboard-layout.html](hardware/perfboard-layout.html) — **interactive v2 perfboard layout**: 2D top view + isometric, color-coded underside wiring; validate any change with `node tools/layout-check.mjs`

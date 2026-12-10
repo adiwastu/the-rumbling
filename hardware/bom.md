@@ -89,6 +89,12 @@ Pico, generator parts are identical in v2 (the same net names are reused in
 
 ## 5. Notes on specific parts
 
+- **Perfboard builders:** open `hardware/perfboard-layout.html` for the
+  placement diagram (2D + isometric) with the wiring plan; diodes are listed
+  as BAT54S for a PCB — on 2.54 mm perfboard use **2 x 1N5819 (DO-41)** instead,
+  same clamp topology. J1/J4 are 2-pos 5.08 mm terminal blocks.
+
+
 - **Yageo MFR-25FBF** = the MF 1/4 W metal-film axial series (250 mW, 1 %,
   50 ppm/°C). Any vendor's 1 % metal film in 1/4 W is equivalent.
 - **BAT54S pinout gotcha** — see `front-end-v1.md` §7: pin 3 is the *series
